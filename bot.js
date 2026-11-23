@@ -25,13 +25,29 @@ const client = new Client({
 
 // ─── Lavalink Manager ──────────────────────────────────────────
 const publicNodes = [
-    { authorization: "https://seretia.link/discord", host: "lavalinkv4.serenetia.com", port: 80, secure: false, id: "serenetia", retryDelay: 5000, retryAmount: Infinity },
-    { authorization: "https://discord.gg/mjS5J2K3ep", host: "lava-v4.millohost.my.id", port: 443, secure: true, id: "millohost", retryDelay: 5000, retryAmount: Infinity }
+    { authorization: "https://seretia.link/discord", host: "lavalinkv4.serenetia.com", port: 80, secure: false, id: "serenetia", retryDelay: 5000, retryAmount: Infinity, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true },
+    { authorization: "https://dsc.gg/ajidevserver", host: "lava-v4.ajieblogs.eu.org", port: 443, secure: true, id: "ajieblogs-v4", retryDelay: 5000, retryAmount: Infinity, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true },
+    { authorization: "https://discord.gg/mjS5J2K3ep", host: "lava-v4.millohost.my.id", port: 443, secure: true, id: "millohost", retryDelay: 5000, retryAmount: Infinity, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true }
 ];
+
+// Self-hosted Lavalink (started inside the Actions runner) removes the flaky public-node
+// proxy-close / HTTP-timeout issues. Enabled only when USE_LOCAL_LAVALINK=1.
+const localNode = {
+    authorization: LAVALINK_PASSWORD,
+    host: "127.0.0.1",
+    port: 2333,
+    secure: false,
+    id: "local",
+    retryDelay: 3000,
+    retryAmount: 10,
+    requestSignalTimeoutMS: 20000,
+    enablePingOnStatsCheck: true,
+};
+const USE_LOCAL_LAVALINK = process.env.USE_LOCAL_LAVALINK === "1";
+
 const nodeIndex = parseInt(process.env.BOT_NODE_INDEX) || 0;
-// We'll filter out the 502 node from being first if possible, but keep the list as fallbacks
-const sortedNodes = [...publicNodes];
-const priorityNodes = [...sortedNodes.slice(nodeIndex % sortedNodes.length), ...sortedNodes.slice(0, nodeIndex % sortedNodes.length)];
+const rotatedPublic = [...publicNodes.slice(nodeIndex % publicNodes.length), ...publicNodes.slice(0, nodeIndex % publicNodes.length)];
+const priorityNodes = USE_LOCAL_LAVALINK ? [localNode, ...rotatedPublic] : rotatedPublic;
 
 console.log(`[BOT] Prioritizing node ${priorityNodes[0].id} with ${priorityNodes.length - 1} fallbacks.`);
 
@@ -43,6 +59,7 @@ client.lavalink = new LavalinkManager({
         if (guild) guild.shard.send(payload);
     },
     autoSkip: true,
+    autoMove: true,
     client: {
         id: null // set on ready
     }
