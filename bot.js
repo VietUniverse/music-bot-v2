@@ -24,12 +24,14 @@ const client = new Client({
 });
 
 // ─── Lavalink Manager ──────────────────────────────────────────
+// The two original public nodes, seren first (old behaviour).
 const publicNodes = [
-    { authorization: "https://seretia.link/discord", host: "lavalinkv4.serenetia.com", port: 80, secure: false, id: "serenetia", retryDelay: 8000, retryAmount: 3, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true }
+    { authorization: "https://seretia.link/discord", host: "lavalinkv4.serenetia.com", port: 80, secure: false, id: "serenetia", retryDelay: 5000, retryAmount: Infinity, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true },
+    { authorization: "https://discord.gg/mjS5J2K3ep", host: "lava-v4.millohost.my.id", port: 443, secure: true, id: "millohost", retryDelay: 5000, retryAmount: Infinity, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true }
 ];
 
-// Self-hosted Lavalink (started inside the Actions runner) removes the flaky public-node
-// proxy-close / HTTP-timeout issues. Enabled only when USE_LOCAL_LAVALINK=1.
+// Kept only as an opt-in escape hatch. Leave USE_LOCAL_LAVALINK unset to use the
+// public nodes above, exactly like the old setup.
 const localNode = {
     authorization: LAVALINK_PASSWORD,
     host: "127.0.0.1",
@@ -196,6 +198,19 @@ client.lavalink.nodeManager.on("connect", (node) => {
 
 client.lavalink.nodeManager.on("disconnect", (node, reason) => {
     logNodeEvent("disconnect", node, `❌ Lavalink Node ${node.id} Disconnected: ${JSON.stringify(reason)}`);
+
+    // When a node that was serving a player drops, the player (or its moved copy)
+    // can lose its voice session and go silent. Re-sync voice shortly after.
+    const affected = [...client.lavalink.players.values()].filter(p => p?.node?.id === node.id && p.voiceChannelId);
+    if (!affected.length) return;
+    setTimeout(() => {
+        for (const p of affected) {
+            const current = client.lavalink.getPlayer(p.guildId);
+            if (!current || !current.voiceChannelId) continue;
+            console.log(`🔌 [${INSTANCE_ID}] Node ${node.id} lost — re-syncing voice for ${p.guildId} on ${current.node?.id || "unknown"}.`);
+            current.connect().catch((e) => console.error(`[${INSTANCE_ID}] Voice re-sync after node drop failed:`, e.message));
+        }
+    }, 4000);
 });
 
 client.lavalink.on("playerCreate", (player) => {
@@ -228,18 +243,47 @@ client.lavalink.on("playerUpdate", (player) => {
 
 process.on("unhandledRejection", (reason) => console.error("❌ Unhandled Rejection:", reason));
 process.on("uncaughtException", (err) => console.error("❌ Uncaught Exception:", err));
-client.lavalink.on("trackStart", (player, track) => {
+client.lavalink.on("trackStart", async (player, track) => {
     const channel = client.channels.cache.get(player.textChannelId);
     console.log(`🔊 [${INSTANCE_ID}] Track Start: ${track.info.title} on node: ${player.node?.id || "unknown"}`);
-    
-    // Force audio state to ensure it's not silent
-    player.setVolume(100);
+
+    // A player can report "Playing" while the node never got the voice
+    // credentials — the channel is then silent. Re-sync voice on start.
+    if (!player.connected) {
+        try { await player.connect(); } catch (e) { console.error(`[${INSTANCE_ID}] Voice re-sync on track start failed:`, e.message); }
+    }
     if (player.paused) player.resume();
 
     if (channel) {
         channel.send({ embeds: [trackEmbed(track, "🎵 Đang phát")] }).catch(() => { });
     }
 });
+
+// ─── Silent-audio watchdog ────────────────────────────────────
+// Symptom: player says Playing: true but the channel is silent, usually because
+// the node dropped its voice connection while the player state kept "playing".
+// If the playhead freezes, ask the node to redo the voice handshake once.
+const progressWatch = new Map();
+setInterval(() => {
+    for (const [guildId, player] of client.lavalink.players) {
+        if (!player?.playing || player.paused || !player.queue.current) {
+            progressWatch.delete(guildId);
+            continue;
+        }
+        const now = Date.now();
+        const pos = player.position;
+        const prev = progressWatch.get(guildId);
+        if (!prev || prev.pos !== pos) {
+            progressWatch.set(guildId, { pos, since: now, tried: false });
+            continue;
+        }
+        if (now - prev.since < 10000 || prev.tried) continue;
+        prev.tried = true;
+        prev.since = now;
+        console.log(`🔇 [${INSTANCE_ID}] No audio progress on ${guildId} (node ${player.node?.id}) — re-syncing voice.`);
+        player.connect().catch((e) => console.error(`[${INSTANCE_ID}] Watchdog re-sync failed:`, e.message));
+    }
+}, 5000).unref();
 
 client.lavalink.on("queueEnd", (player) => {
     const channel = client.channels.cache.get(player.textChannelId);
@@ -410,7 +454,8 @@ client.on("interactionCreate", async (interaction) => {
                 voiceChannelId: voiceChannel.id,
                 textChannelId: channel.id,
                 selfDeaf: true,
-                volume: 80,
+                selfMute: false,
+                volume: 100,
             });
         }
 

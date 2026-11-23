@@ -17,20 +17,11 @@ jobs:
 
     env:
       DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
-      LAVALINK_PASSWORD: "youshallnotpass"
-      USE_LOCAL_LAVALINK: "1"
       BOT_NODE_INDEX: 0
-      JAVA_TOOL_OPTIONS: "-Xmx512m"
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -40,25 +31,5 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Download Lavalink
-        run: |
-          curl -fsSL -o Lavalink.jar \
-            "https://github.com/lavalink-devs/Lavalink/releases/download/4.0.8/Lavalink.jar"
-          ls -lh Lavalink.jar
-
-      - name: Start Lavalink + Bot
-        run: |
-          java -jar Lavalink.jar &
-          echo "Waiting for Lavalink on :2333..."
-          for i in $(seq 1 90); do
-            if curl -s http://localhost:2333/version > /dev/null 2>&1; then
-              echo "Lavalink is ready!"
-              break
-            fi
-            if [ $i -eq 90 ]; then
-              echo "Lavalink failed to start after 180s"
-              exit 1
-            fi
-            sleep 2
-          done
-          node --max-old-space-size=1024 bot.js
+      - name: Start Bot
+        run: node --max-old-space-size=1024 bot.js

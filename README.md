@@ -7,7 +7,7 @@ Bot nhạc Discord chạy trên **GitHub Actions**, dùng **public Lavalink v4 n
 
 - **discord.js** v14 — Discord API
 - **lavalink-client** — Lavalink wrapper
-- **Lavalink tự chạy trong workflow** — audio server (chính), fallback sang public node
+- **Public Lavalink v4 nodes** — `serenetia` (chính) + `millohost` (dự phòng), không tự dựng server
 - **GitHub Actions** — runtime, tự restart theo cron
 
 ## Setup
