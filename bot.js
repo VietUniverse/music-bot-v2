@@ -25,9 +25,7 @@ const client = new Client({
 
 // ─── Lavalink Manager ──────────────────────────────────────────
 const publicNodes = [
-    { authorization: "https://seretia.link/discord", host: "lavalinkv4.serenetia.com", port: 80, secure: false, id: "serenetia", retryDelay: 5000, retryAmount: Infinity, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true },
-    { authorization: "https://dsc.gg/ajidevserver", host: "lava-v4.ajieblogs.eu.org", port: 443, secure: true, id: "ajieblogs-v4", retryDelay: 5000, retryAmount: Infinity, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true },
-    { authorization: "https://discord.gg/mjS5J2K3ep", host: "lava-v4.millohost.my.id", port: 443, secure: true, id: "millohost", retryDelay: 5000, retryAmount: Infinity, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true }
+    { authorization: "https://seretia.link/discord", host: "lavalinkv4.serenetia.com", port: 80, secure: false, id: "serenetia", retryDelay: 8000, retryAmount: 3, requestSignalTimeoutMS: 20000, enablePingOnStatsCheck: true }
 ];
 
 // Self-hosted Lavalink (started inside the Actions runner) removes the flaky public-node
@@ -141,6 +139,7 @@ client.once("ready", async () => {
 
 // ─── Auto-leave when voice channel is empty ─────────────────
 const emptyTimers = new Map();
+const playerStateLog = new Map();
 
 client.on("voiceStateUpdate", (oldState, newState) => {
     // Only care about the guild where bot is playing
@@ -175,16 +174,28 @@ client.on("voiceStateUpdate", (oldState, newState) => {
 });
 
 // ─── Lavalink Events ──────────────────────────────────────────
+// Throttle noisy per-node logs so a broken fallback node can't flood the Actions log.
+const nodeLogCount = new Map();
+function logNodeEvent(kind, node, msg) {
+    const key = `${kind}:${node.id}`;
+    const n = (nodeLogCount.get(key) || 0) + 1;
+    nodeLogCount.set(key, n);
+    if (n <= 3) console.log(msg);
+    else if (n === 4) console.log(`🔇 Node ${node.id} (${kind}) lặp lại nhiều lần — tạm ẩn log, vẫn tự thử lại.`);
+}
+
 client.lavalink.nodeManager.on("error", (node, error) => {
-    console.error(`❌ Lavalink Node ${node.id} Error: ${error.message}`);
+    logNodeEvent("error", node, `❌ Lavalink Node ${node.id} Error: ${error.message}`);
 });
 
 client.lavalink.nodeManager.on("connect", (node) => {
+    nodeLogCount.delete(`error:${node.id}`);
+    nodeLogCount.delete(`disconnect:${node.id}`);
     console.log(`✅ Lavalink Node ${node.id} Connected!`);
 });
 
 client.lavalink.nodeManager.on("disconnect", (node, reason) => {
-    console.log(`❌ Lavalink Node ${node.id} Disconnected:`, reason);
+    logNodeEvent("disconnect", node, `❌ Lavalink Node ${node.id} Disconnected: ${JSON.stringify(reason)}`);
 });
 
 client.lavalink.on("playerCreate", (player) => {
@@ -196,7 +207,12 @@ client.lavalink.on("playerUpdate", (player) => {
     // In v2, player.node exists but might be accessed differently in updates
     const nodeId = player.node?.id || player.nodeId || "unknown";
     const isConnected = !!player.voiceChannelId;
-    console.log(`🔹 [${INSTANCE_ID}] Player Update for ${player.guildId}: Node: ${nodeId}, Connected: ${isConnected}, Playing: ${player.playing}, Volume: ${player.volume}%`);
+    // Only log when the state actually changes (playerUpdate fires every ~5s and spams logs)
+    const stateKey = `${nodeId}|${isConnected}|${player.playing}|${player.paused}|${player.volume}`;
+    if (playerStateLog.get(player.guildId) !== stateKey) {
+        playerStateLog.set(player.guildId, stateKey);
+        console.log(`🔹 [${INSTANCE_ID}] Player Update for ${player.guildId}: Node: ${nodeId}, Connected: ${isConnected}, Playing: ${player.playing}, Volume: ${player.volume}%`);
+    }
     if (isConnected && !player.playing && player.queue.current) {
         // player might be buffering or stuck
         // Failsafe: Only destroy truly DISCONNECTED zombie players
@@ -458,6 +474,9 @@ client.on("interactionCreate", async (interaction) => {
         }
 
         // We don't overwrite metadata anymore, the SoundCloud metadata is perfectly valid.
+        const addedTitle = result.loadType === "playlist"
+            ? `${result.tracks.length} tracks`
+            : (result.tracks[0]?.info?.title || "Unknown Track");
         if (result.loadType === "playlist") {
             for (const track of result.tracks) {
                 player.queue.add(track);
@@ -479,10 +498,10 @@ client.on("interactionCreate", async (interaction) => {
 
         // Start playing if not already playing. 
         if (!player.playing) {
-            console.log(`▶ [${INSTANCE_ID}] Starting playback for: ${player.queue.current?.info?.title || "Unknown Track"}`);
+            console.log(`▶ [${INSTANCE_ID}] Starting playback for: ${addedTitle}`);
             await player.play();
         } else {
-            console.log(`⏳ [${INSTANCE_ID}] Track queued: ${player.queue.current?.info?.title || "Unknown Track"}`);
+            console.log(`⏳ [${INSTANCE_ID}] Track queued: ${addedTitle}`);
         }
     }
 
