@@ -1,0 +1,16 @@
+node_modules/
+.env
+*.log
+logs/
+logs.zip
+test_logs*/
+Lavalink.jar
+plugins/
+youtube-source-*/
+yt-cipher/
+yt.tar.gz
+yt-dlp*
+*-player-script.js
+bot_clean.js
+.DS_Store
+Thumbs.db
