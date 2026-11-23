@@ -14,9 +14,20 @@ if (Test-Path -LiteralPath $envFile) {
 }
 
 if (-not $env:DISCORD_TOKEN) {
-    Write-Host "Thieu DISCORD_TOKEN." -ForegroundColor Red
-    Write-Host "Tao file .env trong thu muc nay voi noi dung: DISCORD_TOKEN=token_cua_ban"
-    exit 1
+    Write-Host "Chua co DISCORD_TOKEN." -ForegroundColor Yellow
+    $secure = Read-Host "Dan token bot Discord vao day (Enter de huy)" -AsSecureString
+    $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+        [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+    if ([string]::IsNullOrWhiteSpace($plain)) {
+        Write-Host "Khong co token, thoat." -ForegroundColor Red
+        exit 1
+    }
+    $env:DISCORD_TOKEN = $plain.Trim()
+    $save = Read-Host "Luu token vao .env de lan sau khoi nhap lai? (Y/n)"
+    if ($save -eq "" -or $save -match '^[yY]') {
+        Set-Content -LiteralPath $envFile -Value ("DISCORD_TOKEN=" + $env:DISCORD_TOKEN) -Encoding UTF8
+        Write-Host "Da luu .env" -ForegroundColor Green
+    }
 }
 
 if (-not (Test-Path -LiteralPath (Join-Path $root "node_modules"))) {
