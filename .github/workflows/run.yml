@@ -2,11 +2,8 @@ name: Run Music Bot
 
 on:
   workflow_dispatch:
-  schedule:
-    # Chạy 12:00–24:00 giờ VN (UTC+7) = 05:00–17:00 UTC.
-    # Job tối đa 6h nên chia 2 lượt: 05:00 UTC (12:00 VN) và 11:00 UTC (18:00 VN),
-    # lượt sau tự hủy lượt trước nhờ concurrency. Ngoài khung này bot nghỉ.
-    - cron: "0 5,11 * * *"
+  # Không dùng schedule của GitHub nữa — được kích từ cron ngoài (Task Scheduler)
+  # lúc 12:00 và 18:00 giờ VN. Mỗi job chạy tối đa ~5h55 nên phủ 12:00–24:00.
 
 concurrency:
   group: music-bot
